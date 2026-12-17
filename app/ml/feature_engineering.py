@@ -72,14 +72,9 @@ PAPER_NUMERICAL_FEATURES = [
 ]
 
 # Categorical features one-hot encoded for tree models
+# tracking_status,pricing_determination_metric,weather_delay_experience, top_operations,overall_system_impression and qualitative_suggested_improvements are excluded in the final model training
 PAPER_CATEGORICAL_FEATURES = [
     "is_festive_period",
-    "qualitative_suggested_improvements",
-    "overall_system_impression",
-    "pricing_determination_metric",
-    "top_challenge",
-    "weather_delay_experience",
-    "tracking_status",
     "parcel_weight",
     "package_size",
     "vehicle_type",
