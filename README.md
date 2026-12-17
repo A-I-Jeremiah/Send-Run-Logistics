@@ -122,7 +122,29 @@ GPS positions, connected WebSockets, and chat history are held in process memory
 
 ## ML Workflow
 
-The training and verification workflow uses `data/Survey_Logistics_Dataset_200 (1).xlsx` only. It drops unknown-age rows, applies the vehicle label swap, uses notebook preprocessing, and attaches fixed corridor distances and risk levels. It does not mix in demo data, scraped prices, or published-price rows.
+The current model-training workflow uses the field-survey Excel workbook; it does not train on orders collected by the platform. The recent retraining update removed low-value survey-only fields and retrained the model on the reduced feature set.
+
+### Training features
+
+The survey model uses seven numerical features and nine categorical features:
+
+| Type | Features |
+|---|---|
+| Numerical | `day_of_the_week`, `fuel_price_per_litre`, `weight_kg`, `volume_cm3`, `density`, `is_weekend`, `vehicle_type_encoded` |
+| Categorical | `is_festive_period`, `parcel_weight`, `package_size`, `vehicle_type`, `respondent_type`, `age_group`, `destination`, `day_name`, `origin_park` |
+
+The following survey fields are no longer included in training:
+
+- `tracking_status`
+- `pricing_determination_metric`
+- `weather_delay_experience`
+- `top_challenge`
+- `overall_system_impression`
+- `qualitative_suggested_improvements`
+
+The preparation step still drops rows with `age_group == "unknown"`, applies the vehicle-label swap used by the notebook, maps package weight and size to numerical values, derives density and weekend indicators, and attaches fixed corridor distance/risk mappings. The model is retrained with mean imputation for numerical fields, most-frequent imputation plus one-hot encoding for categorical fields, and an 80/20 holdout split with `random_state=42`.
+
+The training and verification workflow uses `data/Survey_Logistics_Dataset_200 (1).xlsx` only. It does not mix in demo data, scraped prices, or published-price rows.
 
 Build the clean audit CSV and train the model:
 
@@ -153,6 +175,21 @@ The verification script reports approximately:
 
 The training script separately prints baseline and XGBoost metrics for an 80/20 split with `random_state=42` and then refits the pipeline on all data.
 
+### Retrained model results
+
+The reduced-feature model was retrained and compared against Ridge, Linear Regression, Random Forest, MLP, and LightGBM. The latest notebook comparison is stored in `notebook_outputs/model_comparison_results.csv`; the production Joblib artifact is `trained_models/pricing_pipeline.joblib`.
+
+| Model | Train R² | Test R² | Train MAE | Test MAE | Train RMSE | Test RMSE |
+|---|---:|---:|---:|---:|---:|---:|
+| XGBoost | 0.947246 | 0.856551 | 467.77 | 686.91 | 578.62 | 796.29 |
+| Ridge | 0.895648 | 0.853226 | 668.99 | 680.64 | 813.79 | 805.47 |
+| Linear Regression | 0.901054 | 0.846109 | 655.15 | 711.34 | 792.43 | 824.77 |
+| Random Forest | 0.871644 | 0.791586 | 680.19 | 782.74 | 902.55 | 959.81 |
+| MLP | 0.626868 | 0.605274 | 1,286.02 | 1,125.63 | 1,538.85 | 1,320.91 |
+| LightGBM | 0.881582 | 0.522425 | 682.20 | 1,164.18 | 866.91 | 1,452.93 |
+
+XGBoost had the strongest test R² and lowest test RMSE in this comparison, and is the model retained in `trained_models/pricing_pipeline.joblib`. Formatted figures and the methodology flowchart generated from the latest notebook are available in `notebook_outputs/`.
+
 ### Model Inference Notes
 
 The predictor supports both the raw 12-feature serving pipeline and the metadata-wrapped pipeline saved by the current trainer. It builds inputs in the fitted model's expected schema and falls back to baseline if a model artifact cannot be loaded or inference fails. The `/pricing/predict` route maps the predictor's `predicted_price` to the public `price` response field.
@@ -162,9 +199,9 @@ The trainer's survey model includes fields that a live quote does not provide, s
 | Module | Purpose |
 |---|---|
 | `app/ml/baseline.py` | Deterministic pricing formula |
-| `app/ml/feature_engineering.py` | Feature mappings and transformations |
+| `app/ml/feature_engineering.py` | Feature mappings, transformations, and retained feature lists |
 | `app/ml/predictor.py` | Loads the configured artifact or selects baseline when the file is absent |
-| `app/ml/train.py` | Trains and saves the XGBoost pipeline |
+| `app/ml/train.py` | Trains and saves the reduced-feature XGBoost pipeline |
 | `app/ml/evaluate.py` | Model evaluation utilities |
 | `app/ml/verify_baseline_metrics.py` | Reproduces baseline metrics |
 | `app/ml/data_collection/pipeline.py` | Survey data preparation |
